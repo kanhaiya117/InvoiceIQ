@@ -1,0 +1,15 @@
+InvoiceIQ Android Firebase signing fingerprints
+Package name: com.KnkLtd.InvoiceIQ
+Certificate: Android debug keystore
+
+SHA-1
+EF:03:4B:CF:B6:FE:8D:B4:69:6F:2F:5E:77:D9:29:0A:4F:BB:6F:23
+
+SHA-256
+8A:B0:4E:C9:26:AD:CE:C2:2D:59:0D:DE:08:7E:19:9F:04:A9:8C:CB:47:F5:53:43:00:8F:E9:08:D9:D4:2D:EE
+
+Generated from:
+C:\Users\Lenovo\.android\debug.keystore
+
+Note: These fingerprints are for debug builds only. A release/upload
+keystore will have different SHA-1 and SHA-256 fingerprints.

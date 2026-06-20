@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "264606372359",
+    "project_id": "invoiceiq-4556f",
+    "storage_bucket": "invoiceiq-4556f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:264606372359:android:dd181eb7ff5176636c10a2",
+        "android_client_info": {
+          "package_name": "com.KnkLtd.InvoiceIQ"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDOCyXMNmiHPGO2t10kVTVYp904xo95LdY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
