@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../services/currency_service.dart';
+import '../localization/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../../shared/models/invoice.dart';
 import '../../shared/providers/app_preferences.dart';
@@ -64,13 +65,13 @@ class StatCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(13),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 18, color: color),
+                  Icon(icon, size: 16, color: color),
                   const Spacer(),
                   Container(
                     width: 6,
@@ -82,16 +83,16 @@ class StatCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 5),
               Text(
                 label,
                 style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Text(
                 value,
                 style: const TextStyle(
-                  fontSize: 18,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -114,11 +115,11 @@ class StatusBadge extends StatelessWidget {
       InvoiceStatus.pending => AppColors.warning,
       InvoiceStatus.overdue => AppColors.danger,
     };
-    final text = switch (status) {
+    final text = context.tr(switch (status) {
       InvoiceStatus.paid => 'Paid',
       InvoiceStatus.pending => 'Pending',
       InvoiceStatus.overdue => 'Overdue',
-    };
+    });
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(

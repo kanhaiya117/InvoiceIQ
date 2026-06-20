@@ -16,13 +16,27 @@ class GeminiService {
   final http.Client _client;
 
   Future<void> initializeBuildKey() async {
-    if (_buildKey.isNotEmpty && await _storage.read(key: _keyName) == null) {
-      await _storage.write(key: _keyName, value: _buildKey);
+    if (_buildKey.isEmpty) return;
+    try {
+      if (await _storage.read(key: _keyName) == null) {
+        await _storage.write(key: _keyName, value: _buildKey);
+      }
+    } catch (_) {
+      // The compiled key remains available if secure storage is unavailable.
     }
   }
 
-  Future<bool> get hasApiKey async =>
-      ((await _storage.read(key: _keyName)) ?? _buildKey).isNotEmpty;
+  Future<String> _apiKey() async {
+    try {
+      final stored = await _storage.read(key: _keyName);
+      if (stored?.trim().isNotEmpty == true) return stored!.trim();
+    } catch (_) {
+      // Fall back to the compile-time key.
+    }
+    return _buildKey.trim();
+  }
+
+  Future<bool> get hasApiKey async => (await _apiKey()).isNotEmpty;
 
   Future<void> saveApiKey(String value) =>
       _storage.write(key: _keyName, value: value.trim());
@@ -49,7 +63,7 @@ Search: $query
   }
 
   Future<Map<String, dynamic>> _requestJson(String prompt) async {
-    final key = (await _storage.read(key: _keyName)) ?? _buildKey;
+    final key = await _apiKey();
     if (key.isEmpty) {
       throw const AiParsingException('Add a Gemini API key in Settings first.');
     }

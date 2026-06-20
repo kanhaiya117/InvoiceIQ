@@ -10,7 +10,9 @@ import '../../core/services/gemini_service.dart';
 import '../../core/services/local_document_service.dart';
 import '../../core/services/currency_service.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/localization/app_localizations.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../core/widgets/premium_widgets.dart';
 import '../../shared/models/invoice.dart';
 import '../../shared/providers/invoice_store.dart';
 import '../../shared/providers/app_preferences.dart';
@@ -52,9 +54,12 @@ class DashboardScreen extends ConsumerWidget {
                   color: AppColors.primary,
                 ),
                 const SizedBox(width: 8),
-                const Text(
-                  'Dashboard',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                Text(
+                  context.tr('Dashboard'),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const Spacer(),
                 IconButton(
@@ -72,19 +77,19 @@ class DashboardScreen extends ConsumerWidget {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               crossAxisCount: 2,
-              childAspectRatio: 1.55,
+              childAspectRatio: 2.15,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
               children: [
                 StatCard(
-                  label: 'Total Invoices',
+                  label: context.tr('Total Invoices'),
                   value: '${invoices.length}',
                   color: AppColors.primary,
                   icon: Icons.description_outlined,
                   onTap: () => _open(context, const AllInvoicesScreen()),
                 ),
                 StatCard(
-                  label: 'Paid Amount',
+                  label: context.tr('Paid Amount'),
                   value: CurrencyService.format(paid, currency),
                   color: AppColors.success,
                   icon: Icons.check_circle_outline,
@@ -99,7 +104,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 StatCard(
-                  label: 'Pending Amount',
+                  label: context.tr('Pending Amount'),
                   value: CurrencyService.format(pending, currency),
                   color: AppColors.warning,
                   icon: Icons.schedule,
@@ -114,7 +119,7 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
                 StatCard(
-                  label: 'Overdue Invoices',
+                  label: context.tr('Overdue Invoices'),
                   value: '$overdue',
                   color: AppColors.danger,
                   icon: Icons.warning_amber,
@@ -130,11 +135,14 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            const SectionTitle('Monthly Revenue', action: 'This Year'),
-            const _RevenueChart(),
             SectionTitle(
-              'Recent Invoices',
-              action: 'View All',
+              context.tr('Monthly Revenue'),
+              action: context.tr('This Year'),
+            ),
+            _RevenueChart(invoices: invoices),
+            SectionTitle(
+              context.tr('Recent Invoices'),
+              action: context.tr('View All'),
               onTap: () => _open(context, const AllInvoicesScreen()),
             ),
             for (final invoice in invoices.take(4))
@@ -147,12 +155,12 @@ class DashboardScreen extends ConsumerWidget {
             OutlinedButton.icon(
               onPressed: () => _open(context, const ClientsScreen()),
               icon: const Icon(Icons.people_outline),
-              label: const Text('View Clients'),
+              label: Text(context.tr('View Clients')),
             ),
             OutlinedButton.icon(
               onPressed: () => _open(context, const AiChatScreen()),
               icon: const Icon(Icons.auto_awesome),
-              label: const Text('Ask Your Invoices'),
+              label: Text(context.tr('Ask Your Invoices')),
             ),
           ],
         ),
@@ -161,54 +169,302 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _RevenueChart extends StatelessWidget {
-  const _RevenueChart();
+class _RevenueChart extends ConsumerStatefulWidget {
+  const _RevenueChart({required this.invoices});
+  final List<Invoice> invoices;
+
+  @override
+  ConsumerState<_RevenueChart> createState() => _RevenueChartState();
+}
+
+class _RevenueChartState extends ConsumerState<_RevenueChart> {
+  int? selectedMonth;
+
+  void _selectMonth(double dx, double width) {
+    if (width <= 0) return;
+    final month = (dx / width * 11).round().clamp(0, 11);
+    if (selectedMonth != month) setState(() => selectedMonth = month);
+  }
 
   @override
   Widget build(BuildContext context) {
-    const heights = [38.0, 64.0, 50.0, 78.0, 68.0, 100.0];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+    final invoices = widget.invoices;
+    final currency = ref.watch(appPreferencesProvider).currency;
+    final year = invoices.isEmpty
+        ? DateTime.now().year
+        : invoices
+              .map((e) => e.invoiceDate.year)
+              .reduce((a, b) => a > b ? a : b);
+    final paid = List<double>.filled(12, 0);
+    final pending = List<double>.filled(12, 0);
+    final overdue = List<double>.filled(12, 0);
+    for (final invoice in invoices.where((e) => e.invoiceDate.year == year)) {
+      final target = switch (invoice.status) {
+        InvoiceStatus.paid => paid,
+        InvoiceStatus.pending => pending,
+        InvoiceStatus.overdue => overdue,
+      };
+      target[invoice.invoiceDate.month - 1] += invoice.total;
+    }
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return Card(
-      child: SizedBox(
-        height: 180,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (var i = 0; i < heights.length; i++)
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 500),
-                        height: heights[i],
-                        width: 20,
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: .78),
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(5),
-                          ),
-                        ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Text(
+                  '$year',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                const _ChartLegend('Paid', AppColors.success),
+                const SizedBox(width: 10),
+                const _ChartLegend('Pending', AppColors.warning),
+                const SizedBox(width: 10),
+                const _ChartLegend('Overdue', AppColors.danger),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (selectedMonth != null)
+              Container(
+                key: const ValueKey('revenue-chart-selection'),
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: .06),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      DateFormat.MMMM(
+                        Localizations.localeOf(context).languageCode,
+                      ).format(DateTime(year, selectedMonth! + 1)),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      '${context.tr('Paid')}: ${CurrencyService.format(paid[selectedMonth!], currency)}',
+                      style: const TextStyle(color: AppColors.success),
+                    ),
+                    Text(
+                      '${context.tr('Pending')}: ${CurrencyService.format(pending[selectedMonth!], currency)}',
+                      style: const TextStyle(color: AppColors.warning),
+                    ),
+                    Text(
+                      '${context.tr('Overdue')}: ${CurrencyService.format(overdue[selectedMonth!], currency)}',
+                      style: const TextStyle(color: AppColors.danger),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  context.tr('Tap or drag across the chart'),
+                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                ),
+              ),
+            LayoutBuilder(
+              builder: (context, constraints) => GestureDetector(
+                key: const ValueKey('revenue-chart-touch-area'),
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (details) => _selectMonth(
+                  details.localPosition.dx,
+                  constraints.maxWidth,
+                ),
+                onHorizontalDragUpdate: (details) => _selectMonth(
+                  details.localPosition.dx,
+                  constraints.maxWidth,
+                ),
+                child: SizedBox(
+                  height: 165,
+                  child: CustomPaint(
+                    painter: _RevenueLinePainter(
+                      paid: paid,
+                      pending: pending,
+                      overdue: overdue,
+                      selectedMonth: selectedMonth,
+                    ),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Row(
+                        children: [
+                          for (final month in months)
+                            Expanded(
+                              child: Text(
+                                month,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        months[i],
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _ChartLegend extends StatelessWidget {
+  const _ChartLegend(this.label, this.color);
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 4),
+      Text(context.tr(label), style: const TextStyle(fontSize: 10)),
+    ],
+  );
+}
+
+class _RevenueLinePainter extends CustomPainter {
+  const _RevenueLinePainter({
+    required this.paid,
+    required this.pending,
+    required this.overdue,
+    this.selectedMonth,
+  });
+  final List<double> paid;
+  final List<double> pending;
+  final List<double> overdue;
+  final int? selectedMonth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final chartHeight = size.height - 24;
+    final maxValue = [
+      ...paid,
+      ...pending,
+      ...overdue,
+    ].fold<double>(1, (max, value) => value > max ? value : max);
+    final grid = Paint()
+      ..color = AppColors.border
+      ..strokeWidth = 1;
+    for (var i = 0; i < 4; i++) {
+      final y = chartHeight * i / 3;
+      canvas.drawLine(
+        Offset(0, y),
+        Offset(size.width, y),
+        grid
+          ..color = i.isEven
+              ? AppColors.border
+              : AppColors.border.withValues(alpha: .55),
+      );
+    }
+    for (var i = 0; i < 12; i++) {
+      final x = size.width * i / 11;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, chartHeight),
+        Paint()
+          ..color = AppColors.border.withValues(alpha: .22)
+          ..strokeWidth = 1,
+      );
+    }
+    if (selectedMonth != null) {
+      final x = size.width * selectedMonth! / 11;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, chartHeight),
+        Paint()
+          ..color = AppColors.primary
+          ..strokeWidth = 1.5,
+      );
+    }
+
+    void draw(List<double> values, Color color) {
+      final path = Path();
+      final points = <Offset>[];
+      for (var i = 0; i < values.length; i++) {
+        final x = size.width * i / 11;
+        final y = chartHeight - (values[i] / maxValue * (chartHeight - 8));
+        final point = Offset(x, y);
+        points.add(point);
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          final previous = points[i - 1];
+          final controlX = (previous.dx + x) / 2;
+          path.cubicTo(controlX, previous.dy, controlX, y, x, y);
+        }
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+      for (var i = 0; i < points.length; i++) {
+        if (values[i] == 0) continue;
+        canvas.drawCircle(
+          points[i],
+          4,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.fill,
+        );
+        canvas.drawCircle(
+          points[i],
+          3,
+          Paint()
+            ..color = color
+            ..style = PaintingStyle.fill,
+        );
+      }
+    }
+
+    draw(paid, AppColors.success);
+    draw(pending, AppColors.warning);
+    draw(overdue, AppColors.danger);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RevenueLinePainter oldDelegate) =>
+      oldDelegate.paid != paid ||
+      oldDelegate.pending != pending ||
+      oldDelegate.overdue != overdue ||
+      oldDelegate.selectedMonth != selectedMonth;
 }
 
 class CabinetScreen extends ConsumerStatefulWidget {
@@ -233,16 +489,19 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
         children: [
-          const Row(
+          Row(
             children: [
               Text(
-                'Invoice Cabinet',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                context.tr('Invoice Cabinet'),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-              Spacer(),
-              Icon(Icons.search),
-              SizedBox(width: 18),
-              Icon(Icons.filter_list),
+              const Spacer(),
+              const Icon(Icons.search),
+              const SizedBox(width: 18),
+              const Icon(Icons.filter_list),
             ],
           ),
           const SizedBox(height: 20),
@@ -409,7 +668,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Future<void> aiSearch() async {
     if (query.text.trim().isEmpty) {
-      showMessage(context, 'Type a natural-language search first.');
+      showMessage(context, context.tr('Type a natural-language search first.'));
       return;
     }
     setState(() => aiLoading = true);
@@ -426,8 +685,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         };
         minAmount = (filters['min_amount'] as num?)?.toDouble();
         maxAmount = (filters['max_amount'] as num?)?.toDouble();
-        month = (filters['month'] as num?)?.toInt();
-        year = (filters['year'] as num?)?.toInt();
+        final parsedMonth = (filters['month'] as num?)?.toInt();
+        month = parsedMonth != null && parsedMonth >= 1 && parsedMonth <= 12
+            ? parsedMonth
+            : null;
+        final parsedYear = (filters['year'] as num?)?.toInt();
+        year = parsedYear != null && parsedYear >= 2000 && parsedYear <= 2100
+            ? parsedYear
+            : null;
         final safeQuery = filters['client'] ?? filters['query'];
         if (safeQuery != null && safeQuery.toString().trim().isNotEmpty) {
           query.text = safeQuery.toString();
@@ -452,10 +717,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ListTile(
+            ListTile(
               title: Text(
-                'Choose invoice period',
-                style: TextStyle(fontWeight: FontWeight.w800),
+                context.tr('Choose invoice period'),
+                style: const TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
             for (final option in const [
@@ -474,7 +739,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       ? Icons.clear
                       : Icons.calendar_month,
                 ),
-                title: Text(option.$2),
+                title: Text(context.tr(option.$2)),
                 onTap: () => Navigator.pop(context, option.$1),
               ),
           ],
@@ -501,14 +766,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         end: DateTime(now.year, 12, 31),
       );
     } else if (choice == 'custom' && mounted) {
-      range = await showDateRangePicker(
+      final start = await showDatePicker(
         context: context,
+        initialDate: dateRange?.start ?? now,
         firstDate: DateTime(2000),
         lastDate: DateTime(2100),
-        initialDateRange: dateRange,
-        helpText: 'Select start and end date',
-        saveText: 'Use these dates',
+        helpText: context.tr('Select invoice start date'),
+        fieldLabelText: context.tr('Start date'),
       );
+      if (start != null && mounted) {
+        final end = await showDatePicker(
+          context: context,
+          initialDate: dateRange?.end ?? start.add(const Duration(days: 30)),
+          firstDate: start,
+          lastDate: DateTime(2100),
+          helpText: context.tr('Select invoice end date'),
+          fieldLabelText: context.tr('End date'),
+        );
+        if (end != null) range = DateTimeRange(start: start, end: end);
+      }
     }
     if (mounted) setState(() => dateRange = range);
   }
@@ -516,7 +792,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(invoiceStoreProvider);
-    final q = query.text.toLowerCase();
+    final q = query.text.trim().toLowerCase();
     final results = all.where((invoice) {
       final matchesText =
           q.isEmpty ||
@@ -531,10 +807,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           (month == null || invoice.invoiceDate.month == month) &&
           (year == null || invoice.invoiceDate.year == year) &&
           (dateRange == null ||
-              (!invoice.invoiceDate.isBefore(dateRange!.start) &&
-                  !invoice.invoiceDate.isAfter(
-                    dateRange!.end.add(const Duration(days: 1)),
-                  )));
+              (() {
+                final invoiceDay = DateTime(
+                  invoice.invoiceDate.year,
+                  invoice.invoiceDate.month,
+                  invoice.invoiceDate.day,
+                );
+                final startDay = DateTime(
+                  dateRange!.start.year,
+                  dateRange!.start.month,
+                  dateRange!.start.day,
+                );
+                final endDay = DateTime(
+                  dateRange!.end.year,
+                  dateRange!.end.month,
+                  dateRange!.end.day,
+                );
+                return !invoiceDay.isBefore(startDay) &&
+                    !invoiceDay.isAfter(endDay);
+              })());
     }).toList();
     return SafeArea(
       child: ListView(
@@ -544,7 +835,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             controller: query,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              hintText: 'Search invoices...',
+              hintText: context.tr('Search invoices...'),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: IconButton(
                 onPressed: () {},
@@ -562,9 +853,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.auto_awesome),
-            label: const Text('Understand Search with Gemini'),
+            label: Text(context.tr('Understand Search with Gemini')),
           ),
-          const SectionTitle('Quick Search'),
+          SectionTitle(context.tr('Quick Search')),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -573,7 +864,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               _chip('Overdue invoices', InvoiceStatus.overdue),
               _chip('Paid invoices', InvoiceStatus.paid),
               ActionChip(
-                label: const Text('Above ₹50,000'),
+                label: Text('${context.tr('Above amount')} 50,000'),
                 onPressed: () => setState(() {
                   query.clear();
                   status = null;
@@ -586,16 +877,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
             ],
           ),
-          const SectionTitle('Filters'),
+          SectionTitle(context.tr('Filters')),
           TextField(
             readOnly: true,
             onTap: () async {
               await _chooseFriendlyDateRange();
             },
             decoration: InputDecoration(
-              labelText: 'Date Range',
+              labelText: context.tr('Date Range'),
               hintText: dateRange == null
-                  ? 'All dates'
+                  ? context.tr('All dates')
                   : '${DateFormat('dd/MM/yyyy').format(dateRange!.start)} — ${DateFormat('dd/MM/yyyy').format(dateRange!.end)}',
               suffixIcon: Icon(Icons.calendar_today_outlined),
             ),
@@ -603,9 +894,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           const SizedBox(height: 12),
           DropdownButtonFormField<String?>(
             initialValue: selectedClient,
-            decoration: const InputDecoration(labelText: 'Client'),
+            decoration: InputDecoration(labelText: context.tr('Client')),
             items: [
-              const DropdownMenuItem(value: null, child: Text('All Clients')),
+              DropdownMenuItem(
+                value: null,
+                child: Text(context.tr('All Clients')),
+              ),
               ...all
                   .map((e) => e.client)
                   .toSet()
@@ -619,12 +913,21 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           const SizedBox(height: 12),
           DropdownButtonFormField<InvoiceStatus?>(
             initialValue: status,
-            decoration: const InputDecoration(labelText: 'Status'),
+            decoration: InputDecoration(labelText: context.tr('Status')),
             items: [
-              const DropdownMenuItem(value: null, child: Text('All Status')),
+              DropdownMenuItem(
+                value: null,
+                child: Text(context.tr('All Status')),
+              ),
               ...InvoiceStatus.values.map(
-                (value) =>
-                    DropdownMenuItem(value: value, child: Text(value.name)),
+                (value) => DropdownMenuItem(
+                  value: value,
+                  child: Text(
+                    context.tr(
+                      value.name[0].toUpperCase() + value.name.substring(1),
+                    ),
+                  ),
+                ),
               ),
             ],
             onChanged: (value) => setState(() => status = value),
@@ -636,8 +939,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: TextField(
                   controller: minimum,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Minimum amount',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Minimum amount'),
                   ),
                 ),
               ),
@@ -646,8 +949,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 child: TextField(
                   controller: maximum,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Maximum amount',
+                  decoration: InputDecoration(
+                    labelText: context.tr('Maximum amount'),
                   ),
                 ),
               ),
@@ -656,22 +959,37 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           const SizedBox(height: 16),
           FilledButton(
             onPressed: () => setState(() {
-              minAmount = double.tryParse(minimum.text);
-              maxAmount = double.tryParse(maximum.text);
+              final parsedMin = double.tryParse(minimum.text.trim());
+              final parsedMax = double.tryParse(maximum.text.trim());
+              if (parsedMin != null &&
+                  parsedMax != null &&
+                  parsedMin > parsedMax) {
+                minAmount = parsedMax;
+                maxAmount = parsedMin;
+                minimum.text = parsedMax.toStringAsFixed(0);
+                maximum.text = parsedMin.toStringAsFixed(0);
+              } else {
+                minAmount = parsedMin;
+                maxAmount = parsedMax;
+              }
               searched = true;
             }),
-            child: const Text('Search Invoices'),
+            child: Text(context.tr('Search Invoices')),
           ),
           if (searched || query.text.isNotEmpty || status != null) ...[
-            SectionTitle('${results.length} Results'),
+            SectionTitle('${results.length} ${context.tr('Results')}'),
             if (results.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(30),
+              Padding(
+                padding: const EdgeInsets.all(30),
                 child: Column(
                   children: [
-                    Icon(Icons.search_off, size: 48, color: AppColors.muted),
-                    SizedBox(height: 10),
-                    Text('No matching invoices'),
+                    const Icon(
+                      Icons.search_off,
+                      size: 48,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(context.tr('No matching invoices')),
                   ],
                 ),
               ),
@@ -689,7 +1007,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Widget _chip(String label, InvoiceStatus value) {
     return FilterChip(
-      label: Text(label),
+      label: Text(context.tr(label)),
       selected: status == value,
       onSelected: (_) =>
           setState(() => status = status == value ? null : value),
@@ -746,9 +1064,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         children: [
           Row(
             children: [
-              const Text(
-                'Reports',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              Text(
+                context.tr('Reports'),
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const Spacer(),
               IconButton(
@@ -773,7 +1094,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ].indexed)
                 ChoiceChip(
                   key: ValueKey('report-tab-${entry.$1}'),
-                  label: Text(entry.$2),
+                  label: Text(context.tr(entry.$2)),
                   selected: selected == entry.$1,
                   onSelected: (_) => setState(() => selected = entry.$1),
                 ),
@@ -782,10 +1103,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: 16),
           Text(
             switch (selected) {
-              0 => DateFormat('MMMM yyyy').format(now),
-              1 => 'Yearly performance',
-              2 => 'Client performance',
-              _ => 'Pending and overdue invoices',
+              0 => DateFormat(
+                'MMMM yyyy',
+                Localizations.localeOf(context).languageCode,
+              ).format(now),
+              1 => context.tr('Yearly performance'),
+              2 => context.tr('Client performance'),
+              _ => context.tr('Pending and overdue invoices'),
             },
             textAlign: TextAlign.center,
             style: Theme.of(
@@ -802,37 +1126,40 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             mainAxisSpacing: 10,
             children: [
               StatCard(
-                label: 'Total Invoices',
+                label: context.tr('Total Invoices'),
                 value: '${visible.length}',
                 color: AppColors.primary,
                 icon: Icons.description_outlined,
                 onTap: () => _open(
                   context,
                   InvoiceListScreen(
-                    title: 'Report Invoices',
+                    title: context.tr('Report Invoices'),
                     invoices: visible,
                   ),
                 ),
               ),
               StatCard(
-                label: 'Total Amount',
+                label: context.tr('Total Amount'),
                 value: CurrencyService.format(total, currency),
                 color: AppColors.teal,
                 icon: Icons.currency_rupee,
                 onTap: () => _open(
                   context,
-                  InvoiceListScreen(title: 'Report Total', invoices: visible),
+                  InvoiceListScreen(
+                    title: context.tr('Report Total'),
+                    invoices: visible,
+                  ),
                 ),
               ),
               StatCard(
-                label: 'Paid Amount',
+                label: context.tr('Paid Amount'),
                 value: CurrencyService.format(paid, currency),
                 color: AppColors.success,
                 icon: Icons.check,
                 onTap: () => _open(
                   context,
                   InvoiceListScreen(
-                    title: 'Paid Report',
+                    title: context.tr('Paid Report'),
                     invoices: visible
                         .where((e) => e.status == InvoiceStatus.paid)
                         .toList(),
@@ -840,14 +1167,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ),
               ),
               StatCard(
-                label: 'Pending Amount',
+                label: context.tr('Pending Amount'),
                 value: CurrencyService.format(total - paid, currency),
                 color: AppColors.warning,
                 icon: Icons.schedule,
                 onTap: () => _open(
                   context,
                   InvoiceListScreen(
-                    title: 'Pending Report',
+                    title: context.tr('Pending Report'),
                     invoices: visible
                         .where((e) => e.status != InvoiceStatus.paid)
                         .toList(),
@@ -857,9 +1184,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ],
           ),
           if (selected == 0) ...[
-            const SectionTitle('Revenue Overview'),
-            const _RevenueChart(),
-            const SectionTitle('Invoices'),
+            SectionTitle(context.tr('Revenue Overview')),
+            _RevenueChart(
+              invoices: invoices
+                  .where((e) => e.invoiceDate.year == now.year)
+                  .toList(),
+            ),
+            SectionTitle(context.tr('Invoices')),
             for (final invoice in visible)
               InvoiceTile(
                 invoice: invoice,
@@ -867,12 +1198,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     _open(context, InvoiceDetailsScreen(invoiceId: invoice.id)),
               ),
           ] else if (selected == 3) ...[
-            const SectionTitle('Action Required'),
+            SectionTitle(context.tr('Action Required')),
             if (visible.isEmpty)
-              const Card(
+              Card(
                 child: ListTile(
-                  leading: Icon(Icons.task_alt, color: AppColors.success),
-                  title: Text('Nothing pending'),
+                  leading: const Icon(Icons.task_alt, color: AppColors.success),
+                  title: Text(context.tr('Nothing pending')),
                 ),
               ),
             for (final invoice in visible)
@@ -882,7 +1213,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     _open(context, InvoiceDetailsScreen(invoiceId: invoice.id)),
               ),
           ] else ...[
-            SectionTitle(selected == 1 ? 'By Year' : 'By Client'),
+            SectionTitle(context.tr(selected == 1 ? 'By Year' : 'By Client')),
             for (final entry in groups.entries)
               Card(
                 child: ListTile(
@@ -898,7 +1229,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     entry.key,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: Text('${entry.value.length} invoices'),
+                  subtitle: Text(
+                    '${entry.value.length} ${context.tr('Invoices')}',
+                  ),
                   trailing: Text(
                     CurrencyService.format(
                       entry.value.fold<double>(0, (sum, e) => sum + e.total),
@@ -936,6 +1269,7 @@ class InvoiceDetailsScreen extends ConsumerWidget {
           const SizedBox(width: 6),
         ],
       ),
+      bottomNavigationBar: const PremiumBanner(),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -1169,20 +1503,39 @@ class InvoiceListScreen extends StatelessWidget {
   }
 }
 
-class ClientsScreen extends ConsumerWidget {
+class ClientsScreen extends ConsumerStatefulWidget {
   const ClientsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ClientsScreen> createState() => _ClientsScreenState();
+}
+
+class _ClientsScreenState extends ConsumerState<ClientsScreen> {
+  final search = TextEditingController();
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final invoices = ref.watch(invoiceStoreProvider);
     final currency = ref.watch(appPreferencesProvider).currency;
     final clients = <String, List<Invoice>>{};
     for (final invoice in invoices) {
       clients.putIfAbsent(invoice.client, () => []).add(invoice);
     }
+    String normalize(String value) =>
+        value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final query = normalize(search.text);
+    final visibleClients = clients.entries
+        .where((entry) => normalize(entry.key).contains(query))
+        .toList();
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Clients'),
+        title: Text(context.tr('Clients')),
         actions: [
           IconButton(
             onPressed: () => showMessage(
@@ -1196,14 +1549,33 @@ class ClientsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const TextField(
+          TextField(
+            controller: search,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              hintText: 'Search clients...',
-              prefixIcon: Icon(Icons.search),
+              hintText: context.tr('Search clients...'),
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      onPressed: () {
+                        search.clear();
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.clear),
+                    ),
             ),
           ),
           const SizedBox(height: 16),
-          for (final entry in clients.entries)
+          if (visibleClients.isEmpty)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.search_off),
+                title: Text('No matching clients'),
+              ),
+            ),
+          for (final entry in visibleClients)
             Card(
               child: ListTile(
                 onTap: () => _open(
@@ -1221,14 +1593,19 @@ class ClientsScreen extends ConsumerWidget {
                   entry.key,
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text('Total invoices: ${entry.value.length}'),
+                subtitle: Text(
+                  '${context.tr('Total invoices')}: ${entry.value.length}',
+                ),
                 trailing: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    const Text(
-                      'Business',
-                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    Text(
+                      context.tr('Business'),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
                     ),
                     Text(
                       CurrencyService.format(
@@ -1285,7 +1662,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     };
     final currency = ref.watch(appPreferencesProvider).currency;
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminders')),
+      appBar: AppBar(title: Text(context.tr('Reminders'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1294,7 +1671,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
             children: [
               for (final entry in const ['Upcoming', 'Overdue', 'All'].indexed)
                 ChoiceChip(
-                  label: Text(entry.$2),
+                  label: Text(context.tr(entry.$2)),
                   selected: selected == entry.$1,
                   onSelected: (_) => setState(() => selected = entry.$1),
                 ),
@@ -1353,7 +1730,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                 );
               }
             },
-            child: const Text('Notification Settings'),
+            child: Text(context.tr('Notification Settings')),
           ),
         ],
       ),
@@ -1485,19 +1862,19 @@ class SettingsScreen extends ConsumerWidget {
     final preferences = ref.watch(appPreferencesProvider);
     final user = FirebaseAuth.instance.currentUser;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(context.tr('Settings'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const _SettingsHeading('Account'),
+          _SettingsHeading(context.tr('Account')),
           ListTile(
             leading: const Icon(Icons.person_outline),
-            title: const Text('Profile Information'),
+            title: Text(context.tr('Profile Information')),
             subtitle: Text(user?.email ?? 'Signed-in user'),
           ),
           ListTile(
             leading: const Icon(Icons.lock_outline),
-            title: const Text('Change Password'),
+            title: Text(context.tr('Change Password')),
             trailing: const Icon(Icons.chevron_right),
             onTap: () async {
               final email = user?.email;
@@ -1510,7 +1887,7 @@ class SettingsScreen extends ConsumerWidget {
           ),
           SwitchListTile(
             secondary: const Icon(Icons.notifications_outlined),
-            title: const Text('Due-date Reminders'),
+            title: Text(context.tr('Due-date Reminders')),
             value: preferences.notifications,
             onChanged: (value) async {
               if (value && !await NotificationService.requestPermission()) {
@@ -1529,16 +1906,16 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
-          const _SettingsHeading('Preferences'),
+          _SettingsHeading(context.tr('Preferences')),
           SwitchListTile(
             secondary: const Icon(Icons.dark_mode_outlined),
-            title: const Text('Dark Theme'),
+            title: Text(context.tr('Dark Theme')),
             value: preferences.themeMode == ThemeMode.dark,
             onChanged: ref.read(appPreferencesProvider.notifier).setDark,
           ),
           ListTile(
             leading: const Icon(Icons.currency_rupee),
-            title: const Text('Currency'),
+            title: Text(context.tr('Currency')),
             subtitle: const Text('Applies to the whole application'),
             trailing: DropdownButton<String>(
               value: preferences.currency,
@@ -1581,14 +1958,16 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             leading: const Icon(Icons.language),
-            title: const Text('Language'),
+            title: Text(context.tr('Language')),
             trailing: DropdownButton<String>(
               value: preferences.language,
               underline: const SizedBox.shrink(),
-              items: const ['English', 'Hindi']
+              items: const ['English', 'Hindi', 'Gujarati']
                   .map(
-                    (value) =>
-                        DropdownMenuItem(value: value, child: Text(value)),
+                    (value) => DropdownMenuItem(
+                      value: value,
+                      child: Text(context.tr(value)),
+                    ),
                   )
                   .toList(),
               onChanged: (value) {
@@ -1598,7 +1977,7 @@ class SettingsScreen extends ConsumerWidget {
               },
             ),
           ),
-          const _SettingsHeading('AI Settings'),
+          _SettingsHeading(context.tr('AI Settings')),
           FutureBuilder<bool>(
             future: GeminiService().hasApiKey,
             builder: (context, snapshot) => ListTile(
@@ -1617,7 +1996,9 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
-          const _SettingsHeading('Privacy & Storage'),
+          // Subscription UI is intentionally hidden until Google Play
+          // products are configured.
+          _SettingsHeading(context.tr('Privacy & Storage')),
           const ListTile(
             leading: Icon(Icons.phonelink_lock_outlined),
             title: Text('Private Local Storage'),
@@ -1629,7 +2010,7 @@ class SettingsScreen extends ConsumerWidget {
           const _SettingsHeading('Other'),
           ListTile(
             leading: const Icon(Icons.help_outline),
-            title: const Text('Help & Support'),
+            title: Text(context.tr('Help & Support')),
             onTap: () => showAboutDialog(
               context: context,
               applicationName: 'InvoiceVault AI Help',
@@ -1647,9 +2028,9 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             leading: const Icon(Icons.logout, color: AppColors.danger),
-            title: const Text(
-              'Logout',
-              style: TextStyle(color: AppColors.danger),
+            title: Text(
+              context.tr('Logout'),
+              style: const TextStyle(color: AppColors.danger),
             ),
             onTap: () async {
               await FirebaseAuthService().signOut();

@@ -64,25 +64,45 @@ class InvoiceReaderService {
     if (path == null) return [];
     final supported = {'pdf', 'jpg', 'jpeg', 'png'};
     final files = <PickedInvoiceFile>[];
-    await for (final entity in Directory(path).list(recursive: true)) {
-      if (entity is! File) continue;
-      final extension = p
-          .extension(entity.path)
-          .replaceFirst('.', '')
-          .toLowerCase();
-      if (!supported.contains(extension)) continue;
-      final size = await entity.length();
-      if (size > maxBytes) continue;
-      files.add(
-        PickedInvoiceFile(
-          path: entity.path,
-          name: p.basename(entity.path),
-          size: size,
-          extension: extension,
-        ),
-      );
+    try {
+      final directory = Directory(path);
+      if (await directory.exists()) {
+        await for (final entity in directory.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is! File) continue;
+          final extension = p
+              .extension(entity.path)
+              .replaceFirst('.', '')
+              .toLowerCase();
+          if (!supported.contains(extension)) continue;
+          final size = await entity.length();
+          if (size > maxBytes) continue;
+          files.add(
+            PickedInvoiceFile(
+              path: entity.path,
+              name: p.basename(entity.path),
+              size: size,
+              extension: extension,
+            ),
+          );
+        }
+      }
+    } on FileSystemException {
+      // Android's Storage Access Framework may expose a selected folder as a
+      // protected document tree rather than a directly readable directory.
     }
-    return files;
+    if (files.isNotEmpty) {
+      files.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+      return files;
+    }
+
+    // Safe Android scoped-storage fallback: reopen the picker in multi-select
+    // mode so the user can select every PDF/image from that folder at once.
+    return pickMultiple(imageOnly: false);
   }
 
   Future<String> extractText(PickedInvoiceFile file) async {

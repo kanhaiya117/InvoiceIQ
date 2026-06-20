@@ -16,6 +16,7 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  static const _bypassAuth = bool.fromEnvironment('BYPASS_AUTH_FOR_TEST');
   Timer? timer;
 
   @override
@@ -23,7 +24,13 @@ class _SplashScreenState extends State<SplashScreen> {
     super.initState();
     timer = Timer(const Duration(milliseconds: 1500), () {
       if (!mounted) return;
-      final destination = FirebaseAuthService().currentUser == null
+      var signedIn = false;
+      try {
+        signedIn = FirebaseAuthService().currentUser != null;
+      } catch (_) {
+        signedIn = false;
+      }
+      final destination = !_bypassAuth && !signedIn
           ? const LoginScreen()
           : const HomeShell();
       Navigator.pushReplacement(

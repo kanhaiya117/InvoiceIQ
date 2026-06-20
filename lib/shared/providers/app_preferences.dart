@@ -54,7 +54,11 @@ class AppPreferencesStore extends Notifier<AppPreferences> {
       currency: CurrencyService.supported.containsKey(normalizedCurrency)
           ? normalizedCurrency
           : CurrencyService.detectDeviceCurrency(),
-      language: prefs.getString('language') ?? 'English',
+      language: switch (prefs.getString('language')) {
+        'Hindi' => 'Hindi',
+        'Gujarati' || 'Gujrati' => 'Gujarati',
+        _ => 'English',
+      },
     );
   }
 

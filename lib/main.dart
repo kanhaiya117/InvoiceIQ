@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,8 +10,25 @@ import 'core/services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  await GeminiService().initializeBuildKey();
-  await NotificationService.initialize();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    // The UI must still open even if Google services are temporarily
+    // unavailable. Authentication will show a normal error when used.
+  }
   runApp(const ProviderScope(child: InvoiceVaultApp()));
+  unawaited(_initializeOptionalServices());
+}
+
+Future<void> _initializeOptionalServices() async {
+  for (final initialize in <Future<void> Function()>[
+    GeminiService().initializeBuildKey,
+    NotificationService.initialize,
+  ]) {
+    try {
+      await initialize();
+    } catch (_) {
+      // Ads, notifications and AI configuration are optional at startup.
+    }
+  }
 }

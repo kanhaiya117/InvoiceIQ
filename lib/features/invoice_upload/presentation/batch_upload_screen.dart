@@ -1,26 +1,66 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/services/gemini_service.dart';
 import '../../../core/services/invoice_reader_service.dart';
+import '../../../core/services/ad_service.dart';
+import '../../../core/services/premium_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_widgets.dart';
+import '../../../core/widgets/premium_widgets.dart';
 import '../../invoice_review/presentation/review_screen.dart';
 
-class BatchUploadScreen extends StatefulWidget {
+class BatchUploadScreen extends ConsumerStatefulWidget {
   const BatchUploadScreen({super.key});
 
   @override
-  State<BatchUploadScreen> createState() => _BatchUploadScreenState();
+  ConsumerState<BatchUploadScreen> createState() => _BatchUploadScreenState();
 }
 
-class _BatchUploadScreenState extends State<BatchUploadScreen> {
+class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
   final reader = InvoiceReaderService();
   final selected = <PickedInvoiceFile>[];
 
-  Future<void> chooseFiles() async =>
+  Future<void> chooseFiles() async {
+    final premium = ref.read(premiumServiceProvider);
+    if (premium.canBatchImport) {
       _add(await reader.pickMultiple(imageOnly: false));
-  Future<void> chooseFolder() async => _add(await reader.pickFolder());
+      return;
+    }
+    final file = await reader.pick(imageOnly: false);
+    if (file != null && mounted) {
+      setState(() {
+        selected
+          ..clear()
+          ..add(file);
+      });
+    }
+  }
+
+  Future<void> chooseFolder() async {
+    if (!ref.read(premiumServiceProvider).canBatchImport) {
+      showMessage(
+        context,
+        'Folder and multiple-file import will be enabled with subscriptions later. Select one file for now.',
+      );
+      return;
+    }
+    try {
+      _add(await reader.pickFolder());
+    } on AppException catch (error) {
+      if (mounted) showMessage(context, error.message);
+    } on FileSystemException {
+      if (mounted) {
+        showMessage(
+          context,
+          'Android blocked direct folder access. Select all invoices in the opened file picker.',
+        );
+      }
+    }
+  }
 
   void _add(List<PickedInvoiceFile> files) {
     if (!mounted) return;
@@ -32,103 +72,151 @@ class _BatchUploadScreenState extends State<BatchUploadScreen> {
     if (files.isEmpty) showMessage(context, 'No supported invoices selected.');
   }
 
+  void extract() {
+    if (selected.isEmpty) return;
+    final premium = ref.read(premiumServiceProvider);
+    AdService.instance.showInterstitial(
+      enabled: premium.shouldShowAds,
+      onComplete: () {
+        if (!mounted) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => BatchExtractionScreen(files: List.of(selected)),
+          ),
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Upload Invoices')),
-    body: ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.cloud_upload_outlined,
-                  size: 62,
+  Widget build(BuildContext context) {
+    final premium = ref.watch(premiumServiceProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Upload Invoices'),
+        actions: const [
+          Padding(
+            padding: EdgeInsets.only(right: 10),
+            child: PremiumAccessBadge(compact: true),
+          ),
+        ],
+      ),
+      bottomNavigationBar: const PremiumBanner(),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 62,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    selected.isEmpty
+                        ? 'Select invoices or a folder'
+                        : '${selected.length} invoice${selected.length == 1 ? '' : 's'} ready',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: selected.isEmpty ? chooseFiles : extract,
+                    child: Text(
+                      selected.isEmpty
+                          ? premium.canBatchImport
+                                ? 'Select Multiple Files'
+                                : 'Select One File'
+                          : 'Extract ${selected.length} Invoice${selected.length == 1 ? '' : 's'}',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: chooseFiles,
+                  icon: const Icon(Icons.note_add_outlined),
+                  label: const Text('Add Files'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: chooseFolder,
+                  icon: Icon(
+                    premium.canBatchImport
+                        ? Icons.folder_open
+                        : Icons.lock_outline,
+                  ),
+                  label: Text(
+                    premium.canBatchImport ? 'Select Folder' : 'Premium Folder',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (selected.isNotEmpty) ...[
+            const SectionTitle('Processing Queue'),
+            for (var i = 0; i < selected.length; i++)
+              Card(
+                child: ListTile(
+                  leading: CircleAvatar(child: Text('${i + 1}')),
+                  title: Text(
+                    selected[i].name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${(selected[i].size / 1024 / 1024).toStringAsFixed(1)} MB',
+                  ),
+                  trailing: IconButton(
+                    onPressed: () => setState(() => selected.removeAt(i)),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              ),
+          ],
+          if (!premium.canBatchImport)
+            Card(
+              color: AppColors.primary.withValues(alpha: .06),
+              child: ListTile(
+                leading: const Icon(
+                  Icons.workspace_premium,
                   color: AppColors.primary,
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  selected.isEmpty
-                      ? 'Select invoices or a folder'
-                      : '${selected.length} invoice${selected.length == 1 ? '' : 's'} ready',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
+                title: const Text('Unlock batch invoice processing'),
+                subtitle: const Text(
+                  'Select multiple files or an entire folder with Premium.',
                 ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: selected.isEmpty
-                      ? chooseFiles
-                      : () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                BatchExtractionScreen(files: List.of(selected)),
-                          ),
-                        ),
-                  child: Text(
-                    selected.isEmpty
-                        ? 'Select Multiple Files'
-                        : 'Extract ${selected.length} Invoice${selected.length == 1 ? '' : 's'}',
-                  ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showMessage(
+                  context,
+                  'Subscriptions are coming later. Single-file extraction is fully available.',
                 ),
-              ],
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text(
+              'Invoices are processed one by one. A failed file can be retried or skipped without stopping the queue.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12),
             ),
           ),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: chooseFiles,
-                icon: const Icon(Icons.note_add_outlined),
-                label: const Text('Add Files'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: chooseFolder,
-                icon: const Icon(Icons.folder_open),
-                label: const Text('Select Folder'),
-              ),
-            ),
-          ],
-        ),
-        if (selected.isNotEmpty) ...[
-          const SectionTitle('Processing Queue'),
-          for (var i = 0; i < selected.length; i++)
-            Card(
-              child: ListTile(
-                leading: CircleAvatar(child: Text('${i + 1}')),
-                title: Text(
-                  selected[i].name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${(selected[i].size / 1024 / 1024).toStringAsFixed(1)} MB',
-                ),
-                trailing: IconButton(
-                  onPressed: () => setState(() => selected.removeAt(i)),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-            ),
         ],
-        const Padding(
-          padding: EdgeInsets.only(top: 12),
-          child: Text(
-            'Invoices are processed one by one. A failed file can be retried or skipped without stopping the queue.',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class BatchExtractionScreen extends StatefulWidget {
