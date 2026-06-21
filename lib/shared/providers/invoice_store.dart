@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/invoice.dart';
 import '../../core/services/currency_service.dart';
+import '../../core/services/notification_service.dart';
 
 final invoiceStoreProvider = NotifierProvider<InvoiceStore, List<Invoice>>(
   InvoiceStore.new,
@@ -12,31 +13,36 @@ final invoiceStoreProvider = NotifierProvider<InvoiceStore, List<Invoice>>(
 
 class InvoiceStore extends Notifier<List<Invoice>> {
   static const _storageKey = 'invoice_records_v1';
+  static const _legacyDemoIds = {'1', '2', '3', '4', '5'};
 
   @override
   List<Invoice> build() {
     _load();
-    return _seed;
+    return const [];
   }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_storageKey);
-    if (raw == null) {
-      await _persist();
-      return;
-    }
+    if (raw == null) return;
     try {
       final values = jsonDecode(raw) as List<dynamic>;
-      state =
-          values
-              .map((value) => Invoice.fromJson(value as Map<String, dynamic>))
-              .toList()
-            ..sort((a, b) => b.invoiceDate.compareTo(a.invoiceDate));
+      final loaded = values
+          .map((value) => Invoice.fromJson(value as Map<String, dynamic>))
+          .where((invoice) => !_isLegacyDemoInvoice(invoice))
+          .toList()
+        ..sort((a, b) => b.invoiceDate.compareTo(a.invoiceDate));
+      state = loaded;
+      await _persist();
     } catch (_) {
-      // Keep the safe seed data if local storage is malformed.
+      state = const [];
     }
   }
+
+  bool _isLegacyDemoInvoice(Invoice invoice) =>
+      _legacyDemoIds.contains(invoice.id) &&
+      invoice.vendor == 'InvoiceIQ Services' &&
+      invoice.localFilePath.isEmpty;
 
   Future<void> _persist() async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,14 +62,17 @@ class InvoiceStore extends Notifier<List<Invoice>> {
       state = updated;
     }
     _persist();
+    NotificationService.scheduleFromPreferences(invoice);
   }
 
   void delete(String id) {
+    NotificationService.cancelInvoice(id);
     state = state.where((invoice) => invoice.id != id).toList();
     _persist();
   }
 
   void markPaid(String id) {
+    NotificationService.cancelInvoice(id);
     state = [
       for (final invoice in state)
         if (invoice.id == id)
@@ -110,67 +119,3 @@ class InvoiceStore extends Notifier<List<Invoice>> {
     await _persist();
   }
 }
-
-final _seed = <Invoice>[
-  Invoice(
-    id: '1',
-    number: 'INV-2026-112',
-    client: 'ABC Pvt Ltd',
-    vendor: 'InvoiceVault Services',
-    invoiceDate: DateTime(2026, 6, 18),
-    dueDate: DateTime(2026, 6, 25),
-    amount: 25000,
-    tax: 4500,
-    total: 29500,
-    status: InvoiceStatus.pending,
-    notes: 'Website consulting services',
-  ),
-  Invoice(
-    id: '2',
-    number: 'INV-2026-111',
-    client: 'Mehta Traders',
-    vendor: 'InvoiceVault Services',
-    invoiceDate: DateTime(2026, 6, 12),
-    dueDate: DateTime(2026, 6, 22),
-    amount: 15500,
-    tax: 2790,
-    total: 18290,
-    status: InvoiceStatus.paid,
-  ),
-  Invoice(
-    id: '3',
-    number: 'INV-2026-110',
-    client: 'Sharma & Co.',
-    vendor: 'InvoiceVault Services',
-    invoiceDate: DateTime(2026, 6, 2),
-    dueDate: DateTime(2026, 6, 15),
-    amount: 32000,
-    tax: 5760,
-    total: 37760,
-    status: InvoiceStatus.overdue,
-  ),
-  Invoice(
-    id: '4',
-    number: 'INV-2026-109',
-    client: 'Global Solutions',
-    vendor: 'InvoiceVault Services',
-    invoiceDate: DateTime(2026, 5, 21),
-    dueDate: DateTime(2026, 6, 20),
-    amount: 48000,
-    tax: 8640,
-    total: 56640,
-    status: InvoiceStatus.pending,
-  ),
-  Invoice(
-    id: '5',
-    number: 'INV-2026-108',
-    client: 'Raj Enterprises',
-    vendor: 'InvoiceVault Services',
-    invoiceDate: DateTime(2026, 4, 8),
-    dueDate: DateTime(2026, 4, 22),
-    amount: 60000,
-    tax: 10800,
-    total: 70800,
-    status: InvoiceStatus.paid,
-  ),
-];

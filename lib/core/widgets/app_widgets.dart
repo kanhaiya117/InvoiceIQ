@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../services/currency_service.dart';
+import '../services/local_document_service.dart';
 import '../localization/app_localizations.dart';
 import '../theme/app_theme.dart';
 import '../../shared/models/invoice.dart';
 import '../../shared/providers/app_preferences.dart';
+import '../../shared/providers/invoice_store.dart';
 
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 54});
@@ -14,28 +16,41 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(size * .2),
+      child: Image.asset(
+        'app_icon.png',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(Icons.folder_rounded, color: Colors.white, size: size * .65),
-          Positioned(
-            right: size * .08,
-            bottom: size * .08,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: AppColors.text,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Icon(Icons.lock, color: Colors.white, size: size * .25),
-            ),
+    );
+  }
+}
+
+class AppBrandTitle extends StatelessWidget {
+  const AppBrandTitle({super.key, this.fontSize = 24});
+
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return RichText(
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: FontWeight.w800,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+        children: const [
+          TextSpan(text: 'InvoiceIQ '),
+          TextSpan(
+            text: 'AI',
+            style: TextStyle(color: AppColors.primary),
           ),
         ],
       ),
@@ -43,6 +58,33 @@ class AppLogo extends StatelessWidget {
   }
 }
 
+class PremiumActionButton extends StatelessWidget {
+  const PremiumActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: onPressed,
+    style: FilledButton.styleFrom(
+      backgroundColor: AppColors.primary,
+      foregroundColor: Colors.white,
+      minimumSize: const Size.fromHeight(46),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      textStyle: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    icon: Icon(icon, size: 19),
+    label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+}
 class StatCard extends StatelessWidget {
   const StatCard({
     super.key,
@@ -143,6 +185,42 @@ class InvoiceTile extends ConsumerWidget {
   final Invoice invoice;
   final VoidCallback? onTap;
 
+  Future<void> _openDocument(BuildContext context) async {
+    if (invoice.localFilePath.isEmpty) {
+      showMessage(context, 'The original invoice file is not available.');
+      return;
+    }
+    try {
+      await LocalDocumentService().open(invoice.localFilePath);
+    } catch (_) {
+      if (context.mounted) showMessage(context, 'Unable to open the invoice file.');
+    }
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete invoice?'),
+        content: Text('Delete ${invoice.number} and its locally saved document?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await LocalDocumentService().delete(invoice.localFilePath);
+    ref.read(invoiceStoreProvider.notifier).delete(invoice.id);
+    if (context.mounted) showMessage(context, 'Invoice deleted.');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currency = ref.watch(appPreferencesProvider).currency;
@@ -150,42 +228,82 @@ class InvoiceTile extends ConsumerWidget {
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         onTap: onTap,
-        leading: Container(
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: .09),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Icon(
-            Icons.description_outlined,
-            color: AppColors.primary,
+        leading: InkWell(
+          onTap: invoice.localFilePath.isEmpty ? null : () => _openDocument(context),
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: .09),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              invoice.localFilePath.isEmpty
+                  ? Icons.description_outlined
+                  : Icons.picture_as_pdf_outlined,
+              color: AppColors.primary,
+            ),
           ),
         ),
-        title: Text(
-          invoice.number,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
+        title: Text(invoice.number, style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
           '${invoice.client}\n${DateFormat('dd MMM yyyy').format(invoice.invoiceDate)}',
         ),
         isThreeLine: true,
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              CurrencyService.format(invoice.total, currency),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            StatusBadge(invoice.status),
-          ],
+        trailing: SizedBox(
+          width: 132,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      CurrencyService.format(invoice.total, currency),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    StatusBadge(invoice.status),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Invoice actions',
+                onSelected: (value) {
+                  if (value == 'open') _openDocument(context);
+                  if (value == 'delete') _delete(context, ref);
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'open',
+                    enabled: invoice.localFilePath.isNotEmpty,
+                    child: const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.open_in_new),
+                      title: Text('Open document'),
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.delete_outline, color: AppColors.danger),
+                      title: Text('Delete invoice'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
-
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.title, {super.key, this.action, this.onTap});
   final String title;

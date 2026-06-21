@@ -15,7 +15,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final formKey = GlobalKey<FormState>();
-  final email = TextEditingController(text: 'demo@invoicevault.ai');
+  final email = TextEditingController(text: 'demo@invoiceiq.ai');
   final password = TextEditingController(text: '123456');
   bool register = false;
   bool obscure = true;
@@ -56,9 +56,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: AppLogo(),
+                    const Row(
+                      children: [
+                        AppLogo(),
+                        SizedBox(width: 12),
+                        Expanded(child: AppBrandTitle(fontSize: 24)),
+                      ],
                     ),
                     const SizedBox(height: 32),
                     Text(

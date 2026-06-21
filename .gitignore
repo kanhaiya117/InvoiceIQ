@@ -32,6 +32,7 @@ migrate_working_dir/
 .pub/
 /build/
 /android/build/
+/release-signing-backup.txt
 /coverage/
 
 # Symbolication related
@@ -44,3 +45,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+/.vs/
+/functions/node_modules/
+/functions/lib/
+/functions/.firebase/
+/android/key.properties
+/android/*.jks
+/android/*.keystore

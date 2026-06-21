@@ -170,10 +170,10 @@ class _ExtractionScreenState extends State<ExtractionScreen> {
 
   Future<void> _process() async {
     try {
-      final text = await InvoiceReaderService().extractText(widget.file);
+      final evidence = await InvoiceReaderService().analyze(widget.file);
       if (!mounted) return;
       setState(() => step = 1);
-      final data = await GeminiService().parseInvoice(text);
+      final data = await GeminiService().parseInvoiceDocument(evidence);
       if (!mounted) return;
       setState(() => step = 3);
       await Future<void>.delayed(const Duration(milliseconds: 300));

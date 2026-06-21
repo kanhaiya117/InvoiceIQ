@@ -6,6 +6,7 @@ import 'package:syncfusion_flutter_pdf/pdf.dart';
 import 'package:path/path.dart' as p;
 
 import '../errors/app_exception.dart';
+import 'invoice_extraction.dart';
 
 class PickedInvoiceFile {
   const PickedInvoiceFile({
@@ -105,42 +106,90 @@ class InvoiceReaderService {
     return pickMultiple(imageOnly: false);
   }
 
-  Future<String> extractText(PickedInvoiceFile file) async {
-    if (file.extension == 'pdf') return _extractPdf(file.path);
-    return _extractImage(file.path);
+  Future<DocumentEvidence> analyze(PickedInvoiceFile file) async {
+    if (file.extension == 'pdf') return _analyzePdf(file);
+    return _analyzeImage(file);
   }
 
-  Future<String> _extractPdf(String path) async {
+  Future<String> extractText(PickedInvoiceFile file) async => (await analyze(file)).text;
+
+  Future<DocumentEvidence> _analyzePdf(PickedInvoiceFile file) async {
     try {
-      final bytes = await File(path).readAsBytes();
+      final bytes = await File(file.path).readAsBytes();
       final document = PdfDocument(inputBytes: bytes);
-      final text = PdfTextExtractor(document).extractText();
-      document.dispose();
-      if (text.trim().isEmpty) {
-        throw const FileException(
-          'This PDF contains no selectable text. Upload a JPG/PNG scan for OCR.',
+      final extractor = PdfTextExtractor(document);
+      final pages = <String>[];
+      final regions = <OcrRegion>[];
+      for (var index = 0; index < document.pages.count; index++) {
+        final lines = extractor.extractTextLines(
+          startPageIndex: index,
+          endPageIndex: index,
         );
+        pages.add(lines.map((line) => line.text).join('\n'));
+        for (final line in lines) {
+          regions.add(
+            OcrRegion(
+              text: line.text,
+              page: line.pageIndex + 1,
+              left: line.bounds.left,
+              top: line.bounds.top,
+              right: line.bounds.right,
+              bottom: line.bounds.bottom,
+            ),
+          );
+        }
       }
-      return text;
-    } on FileException {
-      rethrow;
+      document.dispose();
+      final text = pages.join('\n\n--- PAGE BREAK ---\n\n');
+      final warnings = <String>[
+        if (text.trim().isEmpty)
+          'No selectable PDF text was found; Gemini visual document reading is required.',
+        if (bytes.length > 14 * 1024 * 1024)
+          'The original document is too large for inline visual analysis; OCR evidence will be used.',
+      ];
+      return DocumentEvidence(
+        file: file,
+        text: text,
+        mimeType: 'application/pdf',
+        regions: regions,
+        pageTexts: pages,
+        warnings: warnings,
+      );
     } catch (_) {
       throw const FileException('Unable to read this PDF.');
     }
   }
 
-  Future<String> _extractImage(String path) async {
+  Future<DocumentEvidence> _analyzeImage(PickedInvoiceFile file) async {
     final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
     try {
-      final result = await recognizer.processImage(
-        InputImage.fromFilePath(path),
-      );
+      final result = await recognizer.processImage(InputImage.fromFilePath(file.path));
       if (result.text.trim().isEmpty) {
-        throw const FileException(
-          'No readable invoice text was found in this image.',
-        );
+        throw const FileException('No readable invoice text was found in this image.');
       }
-      return result.text;
+      final regions = <OcrRegion>[];
+      for (final block in result.blocks) {
+        for (final line in block.lines) {
+          regions.add(OcrRegion(
+            text: line.text,
+            page: 1,
+            left: line.boundingBox.left,
+            top: line.boundingBox.top,
+            right: line.boundingBox.right,
+            bottom: line.boundingBox.bottom,
+          ));
+        }
+      }
+      return DocumentEvidence(
+        file: file,
+        text: result.text,
+        mimeType: switch (file.extension) {
+          'png' => 'image/png',
+          _ => 'image/jpeg',
+        },
+        regions: regions,
+        pageTexts: [result.text],
+      );
     } finally {
       await recognizer.close();
     }

@@ -12,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_widgets.dart';
 import '../../../core/widgets/premium_widgets.dart';
 import '../../invoice_review/presentation/review_screen.dart';
+import '../../premium/presentation/premium_upgrade_screen.dart';
 
 class BatchUploadScreen extends ConsumerStatefulWidget {
   const BatchUploadScreen({super.key});
@@ -24,6 +25,36 @@ class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
   final reader = InvoiceReaderService();
   final selected = <PickedInvoiceFile>[];
 
+  Future<void> _showPremiumRequired() async {
+    final upgrade = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.workspace_premium, color: AppColors.primary, size: 34),
+        title: const Text('Premium feature'),
+        content: const Text(
+          'Multiple invoice upload is available only for Premium users.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.primary),
+            child: const Text('View Premium'),
+          ),
+        ],
+      ),
+    );
+    if (upgrade == true && mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PremiumUpgradeScreen()),
+      );
+      await ref.read(premiumServiceProvider.notifier).refresh();
+    }
+  }
   Future<void> chooseFiles() async {
     final premium = ref.read(premiumServiceProvider);
     if (premium.canBatchImport) {
@@ -42,10 +73,7 @@ class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
 
   Future<void> chooseFolder() async {
     if (!ref.read(premiumServiceProvider).canBatchImport) {
-      showMessage(
-        context,
-        'Folder and multiple-file import will be enabled with subscriptions later. Select one file for now.',
-      );
+      await _showPremiumRequired();
       return;
     }
     try {
@@ -64,7 +92,16 @@ class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
 
   void _add(List<PickedInvoiceFile> files) {
     if (!mounted) return;
+    final premium = ref.read(premiumServiceProvider).canBatchImport;
+    if (!premium && files.length > 1) {
+      showMessage(
+        context,
+        'Multiple invoice upload is available only for Premium users.',
+      );
+      files = files.take(1).toList();
+    }
     setState(() {
+      if (!premium) selected.clear();
       for (final file in files) {
         if (!selected.any((item) => item.path == file.path)) selected.add(file);
       }
@@ -75,6 +112,11 @@ class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
   void extract() {
     if (selected.isEmpty) return;
     final premium = ref.read(premiumServiceProvider);
+    if (!premium.canBatchImport && selected.length > 1) {
+      showMessage(context, 'Multiple invoice upload is available only for Premium users.');
+      _showPremiumRequired();
+      return;
+    }
     AdService.instance.showInterstitial(
       enabled: premium.shouldShowAds,
       onComplete: () {
@@ -200,10 +242,8 @@ class _BatchUploadScreenState extends ConsumerState<BatchUploadScreen> {
                   'Select multiple files or an entire folder with Premium.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => showMessage(
-                  context,
-                  'Subscriptions are coming later. Single-file extraction is fully available.',
-                ),
+                onTap: _showPremiumRequired,
+
               ),
             ),
           const Padding(
@@ -247,10 +287,10 @@ class _BatchExtractionScreenState extends State<BatchExtractionScreen> {
       step = 0;
     });
     try {
-      final text = await InvoiceReaderService().extractText(current);
+      final evidence = await InvoiceReaderService().analyze(current);
       if (!mounted) return;
       setState(() => step = 1);
-      final data = await GeminiService().parseInvoice(text);
+      final data = await GeminiService().parseInvoiceDocument(evidence);
       if (!mounted) return;
       setState(() => step = 3);
       final result = await Navigator.push<bool>(

@@ -63,7 +63,7 @@ class _SplashScreenState extends State<SplashScreen> {
                   color: AppColors.text,
                 ),
                 children: [
-                  TextSpan(text: 'InvoiceVault '),
+                  TextSpan(text: 'InvoiceIQ '),
                   TextSpan(
                     text: 'AI',
                     style: TextStyle(color: AppColors.primary),

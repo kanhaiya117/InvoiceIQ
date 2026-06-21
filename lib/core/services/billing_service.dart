@@ -10,16 +10,19 @@ class BillingService {
   static const yearlyId = 'premium_yearly';
   static const lifetimeId = 'premium_lifetime';
   static const productIds = {monthlyId, yearlyId, lifetimeId};
-  static const enabled = false;
+  static const enabled = true;
 
   final _billing = InAppPurchase.instance;
   final _productsController =
       StreamController<List<ProductDetails>>.broadcast();
   final _messageController = StreamController<String>.broadcast();
+  // Kept alive for the singleton lifetime so Play updates continue streaming.
+  // ignore: unused_field
   StreamSubscription<List<PurchaseDetails>>? _purchaseSubscription;
-  Future<void> Function(String productId, DateTime purchaseDate)? _onPurchase;
+  Future<bool> Function(PurchaseDetails purchase)? _onVerifyPurchase;
   List<ProductDetails> _products = const [];
   bool _available = false;
+  bool _initialized = false;
 
   Stream<List<ProductDetails>> get productsStream => _productsController.stream;
   Stream<String> get messageStream => _messageController.stream;
@@ -27,12 +30,11 @@ class BillingService {
   bool get available => _available;
 
   Future<void> initialize({
-    required Future<void> Function(String productId, DateTime purchaseDate)
-    onPurchase,
+    required Future<bool> Function(PurchaseDetails purchase) onVerifyPurchase,
   }) async {
-    if (!enabled) return;
-    _onPurchase = onPurchase;
-    await _purchaseSubscription?.cancel();
+    _onVerifyPurchase = onVerifyPurchase;
+    if (_initialized) return;
+    _initialized = true;
     _purchaseSubscription = _billing.purchaseStream.listen(
       _handlePurchases,
       onError: (Object error) =>
@@ -40,31 +42,32 @@ class BillingService {
     );
     _available = await _billing.isAvailable();
     if (!_available) {
-      _messageController.add('Google Play Billing is unavailable.');
+      _messageController.add(
+        'Google Play Billing is unavailable. Install the app from a Play testing track.',
+      );
       return;
     }
     await refreshProducts();
   }
 
   Future<void> refreshProducts() async {
-    if (!enabled || !_available) return;
+    if (!_available) return;
     final response = await _billing.queryProductDetails(productIds);
-    if (response.error != null) {
-      _messageController.add(response.error!.message);
+    if (response.error != null) _messageController.add(response.error!.message);
+    if (response.notFoundIDs.isNotEmpty) {
+      _messageController.add(
+        'Products not active in Play Console: ${response.notFoundIDs.join(', ')}',
+      );
     }
     _products = response.productDetails;
     _productsController.add(_products);
   }
 
   Future<bool> purchase(String productId) async {
-    if (!enabled) {
-      _messageController.add('Google Play subscriptions are coming soon.');
-      return false;
-    }
     final product = _products.where((item) => item.id == productId).firstOrNull;
-    if (product == null) {
+    if (!_available || product == null) {
       _messageController.add(
-        'This product is not configured in Google Play Console.',
+        'This product is unavailable. Confirm that its Play Console base plan is active, then install the app from the Play testing opt-in link.',
       );
       return false;
     }
@@ -74,8 +77,8 @@ class BillingService {
   }
 
   Future<void> restorePurchases() async {
-    if (!enabled) {
-      _messageController.add('Google Play subscriptions are coming soon.');
+    if (!_available) {
+      _messageController.add('Google Play Billing is unavailable.');
       return;
     }
     await _billing.restorePurchases();
@@ -84,40 +87,44 @@ class BillingService {
   Future<void> _handlePurchases(List<PurchaseDetails> purchases) async {
     for (final purchase in purchases) {
       if (purchase.status == PurchaseStatus.pending) {
-        _messageController.add('Purchase is pending.');
+        _messageController.add('Purchase is pending in Google Play.');
         continue;
       }
       if (purchase.status == PurchaseStatus.error) {
-        _messageController.add(purchase.error?.message ?? 'Purchase failed.');
+        _messageController.add(
+          purchase.error?.message ??
+              'Purchase failed. Install InvoiceIQ from the Play testing opt-in link and use an authorized tester account.',
+        );
+        continue;
+      }
+      if (purchase.status == PurchaseStatus.canceled) {
+        _messageController.add('Purchase cancelled.');
+        continue;
       }
       if (purchase.status == PurchaseStatus.purchased ||
           purchase.status == PurchaseStatus.restored) {
-        // Production hook: verify purchase.verificationData.serverVerificationData
-        // on a trusted backend before granting the final entitlement.
-        final milliseconds =
-            int.tryParse(purchase.transactionDate ?? '') ??
-            DateTime.now().millisecondsSinceEpoch;
-        await _onPurchase?.call(
-          purchase.productID,
-          purchase.status == PurchaseStatus.restored
-              ? DateTime.now().toUtc()
-              : DateTime.fromMillisecondsSinceEpoch(milliseconds, isUtc: true),
-        );
-        _messageController.add(
-          purchase.status == PurchaseStatus.restored
-              ? 'Purchase restored.'
-              : 'Premium activated.',
-        );
-      }
-      if (purchase.pendingCompletePurchase) {
-        await _billing.completePurchase(purchase);
+        try {
+          final verified = await _onVerifyPurchase?.call(purchase) ?? false;
+          if (!verified) {
+            _messageController.add(
+              'Purchase could not be verified. It was not activated.',
+            );
+            continue;
+          }
+          if (purchase.pendingCompletePurchase) {
+            await _billing.completePurchase(purchase);
+          }
+          _messageController.add(
+            purchase.status == PurchaseStatus.restored
+                ? 'Purchase restored and verified.'
+                : 'Premium purchase verified and activated.',
+          );
+        } catch (_) {
+          _messageController.add(
+            'Secure verification failed. Check your connection and use Restore Purchase.',
+          );
+        }
       }
     }
-  }
-
-  Future<void> dispose() async {
-    await _purchaseSubscription?.cancel();
-    await _productsController.close();
-    await _messageController.close();
   }
 }

@@ -20,11 +20,11 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('InvoiceVault splash screen smoke test', (
+  testWidgets('InvoiceIQ splash screen smoke test', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({'language': 'English'});
-    await tester.pumpWidget(const ProviderScope(child: InvoiceVaultApp()));
+    await tester.pumpWidget(const ProviderScope(child: InvoiceIQApp()));
     await tester.pump();
     expect(find.text('Your Digital Invoice Cabinet'), findsOneWidget);
     expect(find.text('Loading...'), findsOneWidget);
@@ -34,7 +34,10 @@ void main() {
   testWidgets('dummy invoices drive dashboard, cabinet and reports', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'company_profile_company_name': 'Test Company',
+      'company_profile_owner_name': 'Test Owner',
+    });
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: HomeShell())),
     );
@@ -110,7 +113,10 @@ void main() {
   });
 
   testWidgets('client search ignores letter case', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'company_profile_company_name': 'Test Company',
+      'company_profile_owner_name': 'Test Owner',
+    });
     await tester.pumpWidget(
       const ProviderScope(child: MaterialApp(home: ClientsScreen())),
     );

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -36,6 +38,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   late final TextEditingController vendor;
   late final TextEditingController amount;
   late final TextEditingController tax;
+  late final TextEditingController total;
   late final TextEditingController notes;
   late InvoiceStatus status;
   late DateTime invoiceDate;
@@ -48,6 +51,9 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
   double? exchangeRate;
   DateTime? conversionDate;
   bool reprocessing = false;
+  double extractionConfidence = 1;
+  List<String> validationWarnings = const [];
+  Map<String, dynamic> fieldEvidence = const {};
 
   @override
   void initState() {
@@ -69,6 +75,20 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     tax = TextEditingController(
       text: item?.tax.toStringAsFixed(2) ?? _number(data['tax_amount']),
     );
+    total = TextEditingController(
+      text: item?.total.toStringAsFixed(2) ??
+          _number(data['grand_total'] ?? data['total_amount']),
+    );
+    extractionConfidence = item == null
+        ? ((data['overall_confidence'] as num?)?.toDouble() ?? 0)
+        : 1;
+    validationWarnings = (data['validation_warnings'] as List?)
+            ?.map((value) => value.toString())
+            .toList() ??
+        const [];
+    fieldEvidence = data['field_evidence'] is Map
+        ? Map<String, dynamic>.from(data['field_evidence'] as Map)
+        : const {};
     notes = TextEditingController(text: item?.notes ?? _text(data['notes']));
     status = item?.status ?? _status(data['payment_status']);
     invoiceDate =
@@ -140,12 +160,13 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
         originalCurrency = invoiceCurrency;
         originalAmount = base;
         originalTax = gst;
-        originalTotal = base + gst;
+        originalTotal = double.tryParse(total.text) ?? (base + gst);
         exchangeRate = rate;
         conversionDate = DateTime.now();
         invoiceCurrency = target;
         amount.text = (base * rate).toStringAsFixed(2);
         tax.text = (gst * rate).toStringAsFixed(2);
+        total.text = ((originalTotal ?? (base + gst)) * rate).toStringAsFixed(2);
       });
     } catch (_) {
       if (mounted) showMessage(context, 'Currency conversion is unavailable.');
@@ -158,6 +179,15 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     vendor.text = _text(data['vendor_name']);
     amount.text = _number(data['amount']);
     tax.text = _number(data['tax_amount']);
+    total.text = _number(data['grand_total'] ?? data['total_amount']);
+    extractionConfidence = (data['overall_confidence'] as num?)?.toDouble() ?? 0;
+    validationWarnings = (data['validation_warnings'] as List?)
+            ?.map((value) => value.toString())
+            .toList() ??
+        const [];
+    fieldEvidence = data['field_evidence'] is Map
+        ? Map<String, dynamic>.from(data['field_evidence'] as Map)
+        : const {};
     notes.text = _text(data['notes']);
     status = _status(data['payment_status']);
     invoiceDate = _date(data['invoice_date']) ?? invoiceDate;
@@ -196,15 +226,15 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     try {
       final name = widget.sourceFileName ?? widget.invoice?.fileName ?? path;
       final extension = name.split('.').last.toLowerCase();
-      final text = await InvoiceReaderService().extractText(
+      final evidence = await InvoiceReaderService().analyze(
         PickedInvoiceFile(
           path: path,
           name: name,
-          size: 0,
+          size: await File(path).length(),
           extension: extension,
         ),
       );
-      final data = await GeminiService().parseInvoice(text);
+      final data = await GeminiService().parseInvoiceDocument(evidence);
       if (!mounted) return;
       _applyData(data);
       await _offerConversion();
@@ -216,10 +246,25 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
     }
   }
 
+  String? _grandTotalEvidence() {
+    final evidence = fieldEvidence['grand_total'];
+    if (evidence is! Map) return null;
+    final label = evidence['label']?.toString();
+    final source = evidence['source_text']?.toString();
+    final page = evidence['page'];
+    final values = <String>[
+      if (label != null && label.isNotEmpty) 'Label: $label',
+      if (source != null && source.isNotEmpty) 'Source: $source',
+      if (page != null) 'Page: $page',
+    ];
+    return values.isEmpty ? null : values.join(' • ');
+  }
   Future<void> save() async {
     if (!formKey.currentState!.validate()) return;
     final base = double.tryParse(amount.text) ?? 0;
     final gst = double.tryParse(tax.text) ?? 0;
+    final extractedTotal = double.tryParse(total.text) ?? 0;
+    final grandTotal = extractedTotal > 0 ? extractedTotal : base + gst;
     final duplicate = ref
         .read(invoiceStoreProvider)
         .any(
@@ -257,7 +302,7 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
             dueDate: dueDate,
             amount: base,
             tax: gst,
-            total: base + gst,
+            total: grandTotal,
             status: status,
             notes: notes.text.trim(),
             fileName:
@@ -299,7 +344,49 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               'Please review the details and make changes if needed.',
               style: TextStyle(color: Colors.grey),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
+            if (widget.invoice == null)
+              Card(
+                color: extractionConfidence >= .8 && validationWarnings.isEmpty
+                    ? Colors.green.withValues(alpha: .06)
+                    : Colors.orange.withValues(alpha: .08),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            extractionConfidence >= .8 && validationWarnings.isEmpty
+                                ? Icons.verified_outlined
+                                : Icons.warning_amber_rounded,
+                            color: extractionConfidence >= .8 && validationWarnings.isEmpty
+                                ? Colors.green
+                                : Colors.orange,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Extraction confidence ${(extractionConfidence * 100).round()}%',
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (validationWarnings.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        for (final warning in validationWarnings.take(4))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text('• $warning', style: const TextStyle(fontSize: 12)),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
             _Field(
               label: 'Invoice Number',
               controller: number,
@@ -335,6 +422,13 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
                   ),
                 ),
               ],
+            ),
+            _Field(
+              label: 'Grand Total',
+              controller: total,
+              numeric: true,
+              validator: required,
+              helperText: _grandTotalEvidence(),
             ),
             DropdownButtonFormField<String>(
               initialValue: invoiceCurrency,
@@ -466,12 +560,14 @@ class _Field extends StatelessWidget {
     this.validator,
     this.numeric = false,
     this.lines = 1,
+    this.helperText,
   });
   final String label;
   final TextEditingController controller;
   final String? Function(String?)? validator;
   final bool numeric;
   final int lines;
+  final String? helperText;
 
   @override
   Widget build(BuildContext context) {
@@ -484,6 +580,9 @@ class _Field extends StatelessWidget {
           const SizedBox(height: 7),
           TextFormField(
             controller: controller,
+            decoration: helperText == null
+                ? null
+                : InputDecoration(helperText: helperText, helperMaxLines: 3),
             validator: validator,
             maxLines: lines,
             keyboardType: numeric ? TextInputType.number : TextInputType.text,

@@ -16,14 +16,18 @@ Future<void> main() async {
     // The UI must still open even if Google services are temporarily
     // unavailable. Authentication will show a normal error when used.
   }
-  runApp(const ProviderScope(child: InvoiceVaultApp()));
+  try {
+    await NotificationService.initialize();
+  } catch (_) {
+    // Notification setup can be retried from Settings.
+  }
+  runApp(const ProviderScope(child: InvoiceIQApp()));
   unawaited(_initializeOptionalServices());
 }
 
 Future<void> _initializeOptionalServices() async {
   for (final initialize in <Future<void> Function()>[
     GeminiService().initializeBuildKey,
-    NotificationService.initialize,
   ]) {
     try {
       await initialize();

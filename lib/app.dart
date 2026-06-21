@@ -8,15 +8,15 @@ import 'features/auth/presentation/splash_screen.dart';
 import 'shared/providers/app_preferences.dart';
 import 'core/services/premium_service.dart';
 
-class InvoiceVaultApp extends ConsumerWidget {
-  const InvoiceVaultApp({super.key});
+class InvoiceIQApp extends ConsumerWidget {
+  const InvoiceIQApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(appPreferencesProvider);
     ref.watch(premiumServiceProvider);
     return MaterialApp(
-      title: 'InvoiceVault AI',
+      title: 'InvoiceIQ AI',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

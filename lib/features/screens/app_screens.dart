@@ -16,6 +16,8 @@ import '../../core/widgets/premium_widgets.dart';
 import '../../shared/models/invoice.dart';
 import '../../shared/providers/invoice_store.dart';
 import '../../shared/providers/app_preferences.dart';
+import '../../shared/providers/company_profile.dart';
+import '../premium/presentation/premium_upgrade_screen.dart';
 import '../auth/presentation/login_screen.dart';
 import '../invoice_review/presentation/review_screen.dart';
 
@@ -30,6 +32,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final invoices = ref.watch(invoiceStoreProvider);
     final currency = ref.watch(appPreferencesProvider).currency;
+    final companyProfile = ref.watch(companyProfileProvider);
     final paid = invoices
         .where((e) => e.status == InvoiceStatus.paid)
         .fold<double>(0, (s, e) => s + e.total);
@@ -54,14 +57,33 @@ class DashboardScreen extends ConsumerWidget {
                   color: AppColors.primary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  context.tr('Dashboard'),
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        companyProfile.isComplete
+                            ? companyProfile.companyName
+                            : context.tr('Dashboard'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      if (companyProfile.isComplete)
+                        Text(
+                          '${context.tr('Dashboard')} • ${companyProfile.ownerName}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const Spacer(),
                 IconButton(
                   onPressed: () => _open(context, const RemindersScreen()),
                   icon: const Icon(Icons.notifications_none),
@@ -69,6 +91,26 @@ class DashboardScreen extends ConsumerWidget {
                 IconButton(
                   onPressed: () => _open(context, const SettingsScreen()),
                   icon: const Icon(Icons.settings_outlined),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: PremiumActionButton(
+                    onPressed: () => _open(context, const ClientsScreen()),
+                    icon: Icons.people_outline,
+                    label: context.tr('View Clients'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PremiumActionButton(
+                    onPressed: () => _open(context, const AiChatScreen()),
+                    icon: Icons.auto_awesome,
+                    label: context.tr('Ask Your Invoices'),
+                  ),
                 ),
               ],
             ),
@@ -151,17 +193,6 @@ class DashboardScreen extends ConsumerWidget {
                 onTap: () =>
                     _open(context, InvoiceDetailsScreen(invoiceId: invoice.id)),
               ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () => _open(context, const ClientsScreen()),
-              icon: const Icon(Icons.people_outline),
-              label: Text(context.tr('View Clients')),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _open(context, const AiChatScreen()),
-              icon: const Icon(Icons.auto_awesome),
-              label: Text(context.tr('Ask Your Invoices')),
-            ),
           ],
         ),
       ),
@@ -504,10 +535,30 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
               const Icon(Icons.filter_list),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: PremiumActionButton(
+                  onPressed: () => _open(context, const ClientsScreen()),
+                  icon: Icons.people_outline,
+                  label: context.tr('By Client'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: PremiumActionButton(
+                  onPressed: () => _open(context, const YearBrowserScreen()),
+                  icon: Icons.calendar_month_outlined,
+                  label: context.tr('By Year'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           for (final year in years) ...[
             _YearHeader(
-              year: '$year',
+              year: 'Invoice $year',
               count: invoices.where((e) => e.invoiceDate.year == year).length,
               expanded: expandedYears.contains(year),
               onTap: () => setState(() {
@@ -554,29 +605,56 @@ class _CabinetScreenState extends ConsumerState<CabinetScreen> {
                     },
                   ),
           ],
-          const SizedBox(height: 22),
-          const SectionTitle('Browse another way'),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _open(context, const ClientsScreen()),
-                  icon: const Icon(Icons.people_outline),
-                  label: const Text('By Client'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {},
-                  icon: const Icon(Icons.calendar_month_outlined),
-                  label: const Text('By Year'),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
+    );
+  }
+}
+
+class YearBrowserScreen extends ConsumerWidget {
+  const YearBrowserScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final invoices = ref.watch(invoiceStoreProvider);
+    final groups = <int, List<Invoice>>{};
+    for (final invoice in invoices) {
+      groups.putIfAbsent(invoice.invoiceDate.year, () => []).add(invoice);
+    }
+    final years = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('By Year'))),
+      body: years.isEmpty
+          ? const Center(child: Text('No invoice years found'))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final year in years)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.folder_outlined,
+                        color: AppColors.primary,
+                      ),
+                      title: Text(
+                        'Invoice $year',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        '${groups[year]!.length} ${context.tr('Invoices')}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _open(
+                        context,
+                        InvoiceListScreen(
+                          title: 'Invoice $year',
+                          invoices: groups[year]!,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -1681,6 +1759,8 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
           for (final invoice in invoices)
             Card(
               child: ListTile(
+                onTap: () =>
+                    _open(context, InvoiceDetailsScreen(invoiceId: invoice.id)),
                 leading: const Icon(
                   Icons.description_outlined,
                   color: AppColors.primary,
@@ -1718,7 +1798,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
               if (allowed) {
                 await ref
                     .read(appPreferencesProvider.notifier)
-                    .setNotifications(true);
+                    .setNotifications(true, invoices: all);
                 await NotificationService.showDueSummary(all);
               }
               if (context.mounted) {
@@ -1861,6 +1941,8 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(appPreferencesProvider);
     final user = FirebaseAuth.instance.currentUser;
+    final profile = ref.watch(companyProfileProvider);
+    final invoices = ref.watch(invoiceStoreProvider);
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('Settings'))),
       body: ListView(
@@ -1870,7 +1952,14 @@ class SettingsScreen extends ConsumerWidget {
           ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text(context.tr('Profile Information')),
-            subtitle: Text(user?.email ?? 'Signed-in user'),
+            subtitle: Text(
+              profile.isComplete
+                  ? '${profile.companyName} - ${profile.ownerName}\n${user?.email ?? ''}'
+                  : user?.email ?? 'Company profile is not set',
+            ),
+            isThreeLine: profile.isComplete,
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _showCompanyProfileEditor(context, ref, profile),
           ),
           ListTile(
             leading: const Icon(Icons.lock_outline),
@@ -1885,26 +1974,70 @@ class SettingsScreen extends ConsumerWidget {
               }
             },
           ),
-          SwitchListTile(
-            secondary: const Icon(Icons.notifications_outlined),
-            title: Text(context.tr('Due-date Reminders')),
-            value: preferences.notifications,
-            onChanged: (value) async {
-              if (value && !await NotificationService.requestPermission()) {
-                if (context.mounted) {
-                  showMessage(context, 'Notification permission is required.');
-                }
-                return;
-              }
-              await ref
-                  .read(appPreferencesProvider.notifier)
-                  .setNotifications(value);
-              if (value) {
-                await NotificationService.showDueSummary(
-                  ref.read(invoiceStoreProvider),
-                );
-              }
-            },
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.notifications_outlined),
+                  title: Text(context.tr('Due-date Reminders')),
+                  subtitle: FutureBuilder<bool>(
+                    future: NotificationService.permissionGranted(),
+                    builder: (_, snapshot) => Text(
+                      snapshot.data == true
+                          ? 'Permission granted • upcoming and overdue alerts'
+                          : 'Permission not granted',
+                    ),
+                  ),
+                  value: preferences.notifications,
+                  onChanged: (value) async {
+                    if (value &&
+                        !await NotificationService.requestPermission()) {
+                      if (context.mounted) {
+                        showMessage(
+                          context,
+                          'Notification permission is required.',
+                        );
+                      }
+                      return;
+                    }
+                    await ref
+                        .read(appPreferencesProvider.notifier)
+                        .setNotifications(value, invoices: invoices);
+                  },
+                ),
+                if (preferences.notifications)
+                  ListTile(
+                    leading: const Icon(Icons.schedule_outlined),
+                    title: const Text('Reminder timing'),
+                    subtitle: const Text(
+                      'Overdue alert is also sent one day after the due date',
+                    ),
+                    trailing: DropdownButton<int>(
+                      value: preferences.notificationLeadDays,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(value: 0, child: Text('Same day')),
+                        DropdownMenuItem(value: 1, child: Text('1 day before')),
+                        DropdownMenuItem(
+                          value: 3,
+                          child: Text('3 days before'),
+                        ),
+                        DropdownMenuItem(
+                          value: 7,
+                          child: Text('7 days before'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          ref
+                              .read(appPreferencesProvider.notifier)
+                              .setNotificationLeadDays(value, invoices);
+                        }
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
           _SettingsHeading(context.tr('Preferences')),
           SwitchListTile(
@@ -1996,8 +2129,16 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
-          // Subscription UI is intentionally hidden until Google Play
-          // products are configured.
+          _SettingsHeading('Subscription'),
+          ListTile(
+            leading: const Icon(Icons.workspace_premium_outlined),
+            title: const Text('InvoiceIQ Premium'),
+            subtitle: const Text(
+              'No ads, batch import, unlimited extraction and premium tools',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open(context, const PremiumUpgradeScreen()),
+          ),
           _SettingsHeading(context.tr('Privacy & Storage')),
           const ListTile(
             leading: Icon(Icons.phonelink_lock_outlined),
@@ -2013,7 +2154,7 @@ class SettingsScreen extends ConsumerWidget {
             title: Text(context.tr('Help & Support')),
             onTap: () => showAboutDialog(
               context: context,
-              applicationName: 'InvoiceVault AI Help',
+              applicationName: 'InvoiceIQ AI Help',
               children: const [
                 Text(
                   'Tap + to select a PDF/image. Gemini extracts its data. Review the fields, dates and status, then save it to your private cabinet.',
@@ -2023,8 +2164,15 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const AboutListTile(
             icon: Icon(Icons.info_outline),
-            applicationName: 'InvoiceVault AI',
-            applicationVersion: '1.0.0',
+            applicationName: 'InvoiceIQ AI',
+            applicationVersion: '1.0.2',
+            applicationLegalese: 'Developed by Kk and co. Knk Ltd.',
+            aboutBoxChildren: [
+              SizedBox(height: 8),
+              Text(
+                'InvoiceIQ AI helps you securely scan, organize, search, and track invoices on your device.',
+              ),
+            ],
           ),
           ListTile(
             leading: const Icon(Icons.logout, color: AppColors.danger),
@@ -2046,6 +2194,63 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
   }
+}
+
+Future<void> _showCompanyProfileEditor(
+  BuildContext context,
+  WidgetRef ref,
+  CompanyProfileState profile,
+) async {
+  final company = TextEditingController(text: profile.companyName);
+  final owner = TextEditingController(text: profile.ownerName);
+  final formKey = GlobalKey<FormState>();
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Company profile'),
+      content: Form(
+        key: formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: company,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Company name'),
+              validator: (value) =>
+                  value == null || value.trim().isEmpty ? 'Required' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: owner,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Owner name'),
+              validator: (value) =>
+                  value == null || value.trim().isEmpty ? 'Required' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            if (formKey.currentState?.validate() != true) return;
+            await ref
+                .read(companyProfileProvider.notifier)
+                .save(companyName: company.text, ownerName: owner.text);
+            if (dialogContext.mounted) Navigator.pop(dialogContext);
+          },
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  company.dispose();
+  owner.dispose();
 }
 
 class _SettingsHeading extends StatelessWidget {
